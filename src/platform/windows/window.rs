@@ -445,8 +445,8 @@ impl Window {
                 return DefWindowProcW(hwnd, msg, wparam, lparam);
             }
             WM_MOVE => {
-                self.x = u32::cast_signed((lparam.0 & 0xFFFF) as u32);
-                self.y = u32::cast_signed(((lparam.0 >> 16) & 0xFFFF) as u32);
+                self.x = (lparam.0 & 0xFFFF) as i16 as i32;
+                self.y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
             }
             WM_CLOSE => {
                 self.is_running = false;
