@@ -171,6 +171,13 @@ impl LanguageServer {
                     },
                 ],
                 "capabilities": {
+                    "experimental": {
+                        "textDocument": {
+                            "completion": {
+                                "editsNearCursor": true,
+                            }
+                        }
+                    },
                     "workspace": {
                         "workspaceFolders": true,
                     },
