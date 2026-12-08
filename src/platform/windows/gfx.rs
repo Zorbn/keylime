@@ -6,7 +6,7 @@ use std::{
 };
 
 use windows::{
-    core::{s, Interface, Result},
+    core::{s, Result},
     Win32::{
         Foundation::{HMODULE, HWND, RECT, TRUE},
         Graphics::{
@@ -15,7 +15,6 @@ use windows::{
                 *,
             },
             Direct3D11::*,
-            DirectComposition::*,
             Dxgi::{Common::*, *},
         },
     },
@@ -110,9 +109,6 @@ struct Vertex {
 
 pub struct Gfx {
     device: ID3D11Device,
-    _composition_device: IDCompositionDevice,
-    _target: IDCompositionTarget,
-    _visual: IDCompositionVisual,
     context: ID3D11DeviceContext,
     swap_chain: IDXGISwapChain1,
     rasterizer_state: ID3D11RasterizerState,
@@ -172,11 +168,6 @@ impl Gfx {
             (device_result.unwrap(), context_result.unwrap())
         };
 
-        let dxgi_device: IDXGIDevice4 = device.cast()?;
-        let composition_device: IDCompositionDevice = DCompositionCreateDevice(&dxgi_device)?;
-        let target = composition_device.CreateTargetForHwnd(hwnd, true)?;
-        let visual = composition_device.CreateVisual()?;
-
         let swap_chain = {
             let factory: IDXGIFactory2 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS::default())?;
 
@@ -188,22 +179,13 @@ impl Gfx {
                 },
                 BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
                 BufferCount: 2,
-                Scaling: DXGI_SCALING_STRETCH,
-                SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
-                AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
-                Width: Window::DEFAULT_WIDTH as u32,
-                Height: Window::DEFAULT_HEIGHT as u32,
+                Scaling: DXGI_SCALING_NONE,
+                SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
                 ..Default::default()
             };
 
-            factory
-                .CreateSwapChainForComposition(&device, &desc, None)
-                .unwrap()
+            factory.CreateSwapChainForHwnd(&device, hwnd, &desc, None, None)?
         };
-
-        visual.SetContent(&swap_chain)?;
-        target.SetRoot(&visual)?;
-        composition_device.Commit()?;
 
         let rasterizer_state = {
             let desc = D3D11_RASTERIZER_DESC {
@@ -380,9 +362,6 @@ impl Gfx {
 
         let mut gfx = Self {
             device,
-            _composition_device: composition_device,
-            _target: target,
-            _visual: visual,
             context,
             swap_chain,
             rasterizer_state,
