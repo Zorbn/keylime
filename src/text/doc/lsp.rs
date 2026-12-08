@@ -184,8 +184,6 @@ impl Doc {
             return None;
         }
 
-        self.get_completion_prefix(ctx.gfx)?;
-
         let language_server = self.get_language_server_mut(ctx)?;
         let path = self.path.some()?;
 

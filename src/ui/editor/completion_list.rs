@@ -1,6 +1,10 @@
-use std::collections::{hash_map::Entry, HashMap};
+use std::{
+    collections::{hash_map::Entry, HashMap},
+    path::PathBuf,
+};
 
 use crate::{
+    config::Config,
     ctx::Ctx,
     geometry::{position::Position, rect::Rect, visual_position::VisualPosition},
     lsp::{
@@ -8,7 +12,7 @@ use crate::{
             Command, DecodedCodeAction, DecodedCodeActionResult, DecodedCompletionItem,
             DecodedEditList, DecodedRange,
         },
-        LspSentRequest,
+        Lsp, LspSentRequest,
     },
     pool::Pooled,
     text::{compare::score_fuzzy_match, cursor_index::CursorIndex, doc::Doc},
@@ -381,7 +385,9 @@ impl CompletionList {
     fn update_results(&mut self, doc: &mut Doc, ctx: &mut Ctx) {
         self.prefix.clear();
 
-        let Some(prefix) = doc.get_completion_prefix(ctx.gfx) else {
+        let Some(prefix) = doc.get_completion_prefix(ctx.gfx, |grapheme| {
+            Self::is_trigger(grapheme, doc, ctx.lsp, ctx.config, ctx.current_dir)
+        }) else {
             self.hide(ctx);
 
             return;
@@ -397,6 +403,24 @@ impl CompletionList {
 
         self.hide(ctx);
         self.add_token_results(doc, ctx);
+    }
+
+    fn is_trigger(
+        grapheme: &str,
+        doc: &Doc,
+        lsp: &mut Lsp,
+        config: &Config,
+        current_dir: &Pooled<PathBuf>,
+    ) -> bool {
+        let Some(language_server) = lsp.get_language_server_mut(doc, config, current_dir) else {
+            return false;
+        };
+
+        grapheme == "."
+            || grapheme
+                .chars()
+                .nth(0)
+                .is_some_and(|c| language_server.is_trigger_char(c))
     }
 
     pub fn hide(&mut self, ctx: &mut Ctx) {

@@ -2172,7 +2172,11 @@ impl Doc {
         }
     }
 
-    pub fn get_completion_prefix<'a>(&'a self, gfx: &mut Gfx) -> Option<&'a str> {
+    pub fn get_completion_prefix<'a>(
+        &'a self,
+        gfx: &mut Gfx,
+        mut is_trigger: impl FnMut(&str) -> bool,
+    ) -> Option<&'a str> {
         let prefix_end = self.cursor(CursorIndex::Main).position;
 
         if prefix_end.x == 0 {
@@ -2193,7 +2197,7 @@ impl Doc {
 
             // These characters aren't included in the completion prefix
             // but they should still trigger a completion.
-            if !matches!(grapheme, "." | ":") && prefix_start == prefix_end {
+            if !is_trigger(grapheme) && prefix_start == prefix_end {
                 return None;
             }
 
