@@ -10,12 +10,12 @@ use windows::{
     Data::Text::UnicodeCharacters,
     Win32::{
         Foundation::{
-            GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, POINT, RECT, WAIT_OBJECT_0,
-            WAIT_TIMEOUT, WPARAM,
+            GlobalFree, COLORREF, HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, POINT, RECT,
+            WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM,
         },
         Graphics::{
             Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE},
-            Gdi::ScreenToClient,
+            Gdi::{CreateSolidBrush, FillRect, ScreenToClient, HBRUSH, HDC},
         },
         System::{
             DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard, SetClipboardData},
@@ -71,6 +71,7 @@ pub struct Window {
     dt: f32,
 
     hwnd: HWND,
+    background_brush: HBRUSH,
 
     wait_handles: Vec<HANDLE>,
 
@@ -119,6 +120,7 @@ impl Window {
             dt: 0.0,
 
             hwnd: HWND(null_mut()),
+            background_brush: HBRUSH(null_mut()),
 
             wait_handles: Vec::new(),
 
@@ -148,6 +150,10 @@ impl Window {
     pub fn set_theme(&mut self, theme: &Theme) {
         let is_dark = BOOL::from(theme.is_dark());
 
+        let background_color = theme.background.r as u32
+            | ((theme.background.g as u32) << 8)
+            | ((theme.background.b as u32) << 16);
+
         unsafe {
             let _ = DwmSetWindowAttribute(
                 self.hwnd,
@@ -155,6 +161,8 @@ impl Window {
                 &is_dark as *const BOOL as _,
                 size_of::<BOOL>() as u32,
             );
+
+            self.background_brush = CreateSolidBrush(COLORREF(background_color));
         }
     }
 
@@ -672,6 +680,15 @@ impl Window {
                 }
 
                 self.did_just_copy = false;
+            }
+            WM_ERASEBKGND => {
+                let hdc = HDC(wparam.0 as _);
+                let mut rect = RECT::default();
+                let _ = GetClientRect(self.hwnd, &mut rect);
+
+                FillRect(hdc, &rect, self.background_brush);
+
+                return LRESULT(1);
             }
             _ => return DefWindowProcW(hwnd, msg, wparam, lparam),
         }
