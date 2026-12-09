@@ -285,11 +285,7 @@ impl Editor {
     }
 
     fn update_dependent_diagnostics(&mut self, ctx: &mut Ctx) {
-        let Some(request) = &self
-            .dependent_diagnostics_request
-            .as_ref()
-            .filter(|request| ctx.time - request.time >= Self::DEPENDENT_DIAGNOSTICS_TIME)
-        else {
+        let Some(request) = self.dependent_diagnostics_request.take_if(|request| ctx.time - request.time >= Self::DEPENDENT_DIAGNOSTICS_TIME) else {
             return;
         };
 
