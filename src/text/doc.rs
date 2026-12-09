@@ -1326,6 +1326,44 @@ impl Doc {
         self.insert(start, text, ctx);
     }
 
+    fn collect_lines(&self, y: usize, count: usize, buffer: &mut String) {
+        let start = Position::new(0, y);
+        let end = self.line_end(y + count - 1);
+
+        self.collect_string(start, end, buffer);
+    }
+
+    fn insert_lines(&mut self, y: usize, text: &str, ctx: &mut Ctx) {
+        if y >= self.lines.len() {
+            let position = self.end();
+
+            self.insert(position, text, ctx);
+            self.insert(position, "\n", ctx);
+            return;
+        }
+
+        let position = Position::new(0, y);
+
+        self.insert(position, "\n", ctx);
+        self.insert(position, text, ctx);
+    }
+
+    fn delete_lines(&mut self, y: usize, count: usize, ctx: &mut Ctx) {
+        let (start, end) = if y + count >= self.lines.len() {
+            let start = if y == 0 {
+                Position::ZERO
+            } else {
+                self.line_end(y - 1)
+            };
+
+            (start, self.end())
+        } else {
+            (Position::new(0, y), Position::new(0, y + count))
+        };
+
+        self.delete(start, end, ctx);
+    }
+
     fn replace_via_diff(&mut self, other: &Self, ctx: &mut Ctx) {
         let edits = myers_diff(self.lines(), &other.lines);
 
@@ -1337,17 +1375,13 @@ impl Doc {
         for edit in edits.iter() {
             match edit {
                 DiffEdit::Delete { count } => {
-                    let selection = self.select_lines_to_edit(a_index, *count, ctx.gfx);
-                    self.delete(selection.start, selection.end, ctx);
+                    self.delete_lines(a_index, *count, ctx);
                 }
                 DiffEdit::Insert { b_index, count } => {
-                    let position = Position::new(0, a_index);
-                    let selection = other.select_lines_to_edit(*b_index, *count, ctx.gfx);
-
                     buffer.clear();
-                    other.collect_string(selection.start, selection.end, &mut buffer);
+                    other.collect_lines(*b_index, *count, &mut buffer);
 
-                    self.insert(position, &buffer, ctx);
+                    self.insert_lines(a_index, &buffer, ctx);
 
                     a_index += count;
                 }
@@ -1568,13 +1602,7 @@ impl Doc {
     // It's ok for the x position to equal the length of the line.
     // That represents the cursor being right before the newline sequence.
     fn clamp_position(&self, position: Position) -> Position {
-        let max_y = self.lines.len() - 1;
-        let clamped_y = position.y.clamp(0, max_y);
-
-        let max_x = self.lines[clamped_y].len();
-        let clamped_x = position.x.clamp(0, max_x);
-
-        Position::new(clamped_x, clamped_y)
+        position.max(Position::ZERO).min(self.end())
     }
 
     pub fn position_to_visual(
@@ -2105,10 +2133,9 @@ impl Doc {
         self.jump_cursor(CursorIndex::Main, end, true, gfx);
     }
 
-    // Always tries to include a newline (even if you're on the last line) for better cutting, replacing, etc.
-    pub fn select_lines_to_edit(&self, y: usize, count: usize, gfx: &mut Gfx) -> Selection {
+    pub fn select_line_with_newline(&self, y: usize, gfx: &mut Gfx) -> Selection {
         let mut start = Position::new(0, y);
-        let end = self.line_end(start.y + count - 1);
+        let end = self.line_end(start.y);
         let end = self.move_position(end, 1, 0, gfx);
 
         if start.y == self.lines().len() - 1 {

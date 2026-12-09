@@ -445,7 +445,7 @@ fn handle_cut(doc: &mut Doc, ctx: &mut Ctx) {
 
         let selection = cursor
             .get_selection()
-            .unwrap_or_else(|| doc.select_lines_to_edit(cursor.position.y, 1, ctx.gfx));
+            .unwrap_or_else(|| doc.select_line_with_newline(cursor.position.y, ctx.gfx));
 
         doc.delete(selection.start, selection.end, ctx);
         doc.clear_cursor_selection(index);

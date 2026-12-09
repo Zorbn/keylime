@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::pool::{define_pool, Pooled};
 
 #[derive(Debug, Clone, Copy)]
@@ -10,114 +12,102 @@ pub enum DiffEdit {
 
 define_pool!(DIFF_EDIT_POOL, UTF16_POOL_ITEMS, Vec<DiffEdit>);
 
+struct FrontierRow {
+    x: isize,
+    history: Option<usize>,
+}
+
+struct HistoryNode {
+    edit: DiffEdit,
+    previous: Option<usize>,
+}
+
 pub fn myers_diff<T: PartialEq>(a: &[T], b: &[T]) -> Pooled<Vec<DiffEdit>> {
-    let mut matrix = Vec::new();
-    let height = a.len() + 1;
-    let width = b.len() + 1;
-    matrix.resize(height * width, 0);
+    let mut history_nodes = Vec::new();
 
-    for (i, item) in matrix[1..width].iter_mut().enumerate() {
-        *item = i;
-    }
+    let mut history = get_history(a, b, &mut history_nodes);
+    let mut individual_edits = DIFF_EDIT_POOL.new_item();
 
-    for i in 1..height {
-        matrix[i * width] = i;
-    }
+    while let Some(current) = history {
+        let current = &history_nodes[current];
 
-    for i in 1..height {
-        for j in 1..width {
-            if a[i - 1] == b[j - 1] {
-                matrix[index(width, i, j)] = matrix[index(width, i - 1, j - 1)];
-                continue;
-            }
-
-            let deletion = matrix[index(width, i - 1, j)] + 1;
-            let insertion = matrix[index(width, i, j - 1)] + 1;
-            let substitution = matrix[index(width, i - 1, j - 1)] + 1;
-
-            matrix[index(width, i, j)] = deletion.min(insertion).min(substitution);
-        }
+        individual_edits.push(current.edit);
+        history = current.previous;
     }
 
     let mut edits = DIFF_EDIT_POOL.new_item();
-    let mut i = a.len();
-    let mut j = b.len();
 
-    while i > 0 || j > 0 {
-        let current = matrix[index(width, i, j)];
-
-        let deletion = if i > 0 {
-            matrix[index(width, i - 1, j)]
-        } else {
-            usize::MAX
-        };
-
-        let insertion = if j > 0 {
-            matrix[index(width, i, j - 1)]
-        } else {
-            usize::MAX
-        };
-
-        let substitution = if i > 0 && j > 0 {
-            matrix[index(width, i - 1, j - 1)]
-        } else {
-            usize::MAX
-        };
-
-        if deletion < insertion {
-            if deletion < substitution {
-                push_edit(&mut edits, DiffEdit::Delete { count: 1 });
-
-                i -= 1;
-            } else {
-                push_substitution_or_match(&mut edits, j, substitution, current);
-
-                i -= 1;
-                j -= 1;
-            }
-        } else if insertion < substitution {
-            push_edit(
-                &mut edits,
-                DiffEdit::Insert {
-                    b_index: j - 1,
-                    count: 1,
-                },
-            );
-
-            j -= 1;
-        } else {
-            push_substitution_or_match(&mut edits, j, substitution, current);
-
-            i -= 1;
-            j -= 1;
-        }
+    for edit in individual_edits.iter().rev() {
+        merge_edit(&mut edits, *edit);
     }
 
-    edits.reverse();
     edits
 }
 
-fn push_substitution_or_match(
-    edits: &mut Vec<DiffEdit>,
-    j: usize,
-    substitution: usize,
-    current: usize,
-) {
-    if substitution == current {
-        push_edit(edits, DiffEdit::Match { count: 1 });
-        return;
+fn get_history<T: PartialEq>(a: &[T], b: &[T], history_nodes: &mut Vec<HistoryNode>) -> Option<usize> {
+    let mut frontier = HashMap::new();
+    frontier.insert(1, FrontierRow {
+        x: 0,
+        history: None,
+    });
+
+    let width = a.len() as isize;
+    let height = b.len() as isize;
+
+    for d in 0..width + height + 1 {
+        for k in (-d..=d).step_by(2) {
+            let do_go_down = k == -d || (k != d && frontier[&(k - 1)].x < frontier[&(k + 1)].x);
+
+            let (mut x, mut history) = if do_go_down {
+                let previous_frontier = &frontier[&(k + 1)];
+                (previous_frontier.x, previous_frontier.history)
+            } else {
+                let previous_frontier = &frontier[&(k - 1)];
+                (previous_frontier.x + 1, previous_frontier.history)
+            };
+
+            let mut y = x - k;
+
+            if 1 <= y && y <= height && do_go_down {
+                history_nodes.push(HistoryNode {
+                    edit: DiffEdit::Insert { b_index: (y - 1) as usize, count: 1 },
+                    previous: history,
+                });
+
+                history = Some(history_nodes.len() - 1);
+            } else if 1 <= x && x <= width {
+                history_nodes.push(HistoryNode {
+                    edit: DiffEdit::Delete { count: 1 },
+                    previous: history,
+                });
+
+                history = Some(history_nodes.len() - 1);
+            }
+
+            while x < width && y < height && a[x as usize] == b[y as usize] {
+                x += 1;
+                y += 1;
+
+                history_nodes.push(HistoryNode {
+                    edit: DiffEdit::Match { count: 1 },
+                    previous: history,
+                });
+
+                history = Some(history_nodes.len() - 1);
+            }
+
+            if x >= width && y >= height {
+                return history;
+            } else {
+                frontier.insert(k, FrontierRow { x, history });
+            }
+        }
     }
 
-    push_edit(
-        edits,
-        DiffEdit::Substitute {
-            b_index: j - 1,
-            count: 1,
-        },
-    );
+    unreachable!()
 }
 
-fn push_edit(edits: &mut Vec<DiffEdit>, edit: DiffEdit) {
+fn merge_edit(edits: &mut Vec<DiffEdit>, edit: DiffEdit) {
     if let Some(last_edit) = edits.last_mut() {
         match last_edit {
             DiffEdit::Insert { b_index, count } => {
@@ -133,6 +123,14 @@ fn push_edit(edits: &mut Vec<DiffEdit>, edit: DiffEdit) {
                 }
             }
             DiffEdit::Delete { count } => {
+                if let DiffEdit::Insert { b_index, count: 1 } = edit {
+                    if *count == 1 {
+                        *last_edit = DiffEdit::Substitute { b_index, count: 1 };
+
+                        return;
+                    }
+                }
+
                 if let DiffEdit::Delete { .. } = edit {
                     *count += 1;
                     return;
@@ -160,8 +158,4 @@ fn push_edit(edits: &mut Vec<DiffEdit>, edit: DiffEdit) {
     }
 
     edits.push(edit);
-}
-
-fn index(width: usize, i: usize, j: usize) -> usize {
-    j + i * width
 }
