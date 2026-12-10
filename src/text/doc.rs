@@ -1601,8 +1601,10 @@ impl Doc {
 
     // It's ok for the x position to equal the length of the line.
     // That represents the cursor being right before the newline sequence.
-    fn clamp_position(&self, position: Position) -> Position {
-        position.max(Position::ZERO).min(self.end())
+    fn clamp_position(&self, mut position: Position) -> Position {
+        position = position.max(Position::ZERO).min(self.end());
+        position.x = position.x.clamp(0, self.lines[position.y].len());
+        position
     }
 
     pub fn position_to_visual(
