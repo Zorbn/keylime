@@ -1,4 +1,3 @@
-use core::f32;
 use std::{iter::Enumerate, ops::Range};
 
 use crate::{
