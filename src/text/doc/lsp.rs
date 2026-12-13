@@ -308,7 +308,7 @@ impl Doc {
         Some(())
     }
 
-    pub fn lsp_formatting(&self, ctx: &mut Ctx) -> Option<()> {
+    pub fn lsp_formatting(&mut self, ctx: &mut Ctx) -> Option<()> {
         if !self.lsp_state.is_open {
             return None;
         }
@@ -318,7 +318,8 @@ impl Doc {
         let language_server = self.get_language_server_mut(ctx)?;
         let path = self.path.some()?;
 
-        language_server.formatting(path, indent_width);
+        let sent_request = language_server.formatting(path, indent_width);
+        self.lsp_add_expected_response(sent_request, None);
 
         Some(())
     }
