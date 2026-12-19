@@ -326,6 +326,8 @@ impl CompletionList {
             self.add_token_results(doc, ctx);
         }
 
+        items.retain(|item| score_fuzzy_match(item.filter_text(), &self.prefix) > 0.0);
+
         items.sort_by(|a, b| a.sort_text().cmp(b.sort_text()));
 
         items.sort_by(|a, b| {
